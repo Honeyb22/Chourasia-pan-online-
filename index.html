@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2084,17 +2083,16 @@
         }
 
         function updateOrderStatus(index, status) {
-            orders[index].status = status;
-            persistAll();
-            renderAdminOrders();
-            showToast(status === 'Accepted' ? '✅' : (status === 'Delivered' ? '🏁' : '❌'), `Order #${orders[index].id} marked as ${status}`);
-        }
-
-        function updateOrderStatus(index, status) {
-            orders[index].status = status;
-            persistAll();
-            renderAdminOrders();
-            showToast(status === 'Accepted' ? '✅' : '❌', `Order #${orders[index].id} marked as ${status}`);
+    orders[index].status = status;
+    if (status === 'Delivered') {
+        orders[index].deliveredAt = new Date().toISOString();
+    }
+    persistAll();
+    renderAdminOrders();
+    showToast(
+        status === 'Delivered' ? '🏁' : (status === 'Accepted' ? '✅' : '❌'),
+        `Order #${orders[index].id} marked as ${status}`
+    );
         }
 
         function quickVerifyFromOrder(index) {
@@ -2246,6 +2244,104 @@
             showToast('ℹ️', 'Customer removed from verified list');
         }
 
+        // ================= BILLING SYSTEM =================
+function escBill(s) {
+    return String(s ?? '').replace(/[&<>"']/g,
+        c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function generateBillHTML(order) {
+    const when = order.deliveredAt
+        ? new Date(order.deliveredAt).toLocaleString('en-IN')
+        : (order.time || '');
+    const rows = order.items.map((i, n) => `
+        <tr>
+            <td>${n + 1}</td>
+            <td>${escBill(i.name)}</td>
+            <td class="r">${i.qty}</td>
+            <td class="r">₹${i.price}</td>
+            <td class="r">₹${i.qty * i.price}</td>
+        </tr>`).join('');
+
+    return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bill ${escBill(order.id)}</title>
+<style>
+ body{font-family:Arial,sans-serif;background:#f1f5f9;margin:0;padding:16px;color:#0f172a}
+ .bill{max-width:560px;margin:auto;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:20px}
+ h1{margin:0;font-size:22px;color:#15803d;text-align:center}
+ .sub{text-align:center;font-size:12px;color:#64748b;margin:2px 0 14px}
+ .box{font-size:13px;line-height:1.6;border-top:1px dashed #94a3b8;padding:10px 0}
+ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+ th{background:#f0fdf4;text-align:left;padding:6px;border-bottom:2px solid #15803d}
+ td{padding:6px;border-bottom:1px solid #e2e8f0}
+ .r{text-align:right}
+ .tot td{border:none;padding:3px 6px}
+ .grand td{font-size:16px;font-weight:bold;border-top:2px solid #0f172a;padding-top:8px}
+ .paid{display:inline-block;background:#dcfce7;color:#166534;font-weight:bold;padding:3px 10px;border-radius:99px;font-size:12px}
+ .thanks{text-align:center;font-size:12px;color:#64748b;margin-top:12px}
+ button{display:block;margin:14px auto 0;padding:10px 22px;background:#15803d;color:#fff;border:0;border-radius:8px;font-weight:bold;cursor:pointer}
+ @media print{button{display:none}body{background:#fff;padding:0}.bill{border:none}}
+</style></head><body>
+<div class="bill">
+ <h1>🍃 Chorasiya पान पैलेस गौरझामर</h1>
+ <p class="sub">Main Market, Gaurjhamar • Owner: ${escBill(OWNER_INFO.name)} • 📞 ${escBill(OWNER_INFO.phone)}</p>
+
+ <div class="box">
+  <b>Bill No:</b> BILL-${escBill(order.id)}<br>
+  <b>Order ID:</b> #${escBill(order.id)}<br>
+  <b>Order Time:</b> ${escBill(order.time)}<br>
+  <b>Delivered On:</b> ${escBill(when)}<br>
+  <b>Status:</b> <span class="paid">DELIVERED</span>
+ </div>
+
+ <div class="box">
+  <b>Customer:</b> ${escBill(order.customerName)}<br>
+  <b>Phone:</b> ${escBill(order.phone)}<br>
+  <b>Address:</b> ${escBill(order.address)}<br>
+  <b>Mode:</b> ${escBill(order.fulfillment)}<br>
+  <b>Payment:</b> ${escBill(order.paymentMethod)}
+  ${order.riderName ? `<br><b>Delivery Partner:</b> ${escBill(order.riderName)}` : ''}
+  ${order.paanPref ? `<br><b>Paan Style:</b> ${escBill(order.paanPref)}` : ''}
+  ${order.notes ? `<br><b>Note:</b> ${escBill(order.notes)}` : ''}
+ </div>
+
+ <table>
+  <thead><tr><th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>
+  <tbody>${rows}</tbody>
+ </table>
+
+ <table class="tot">
+  <tr><td colspan="4" class="r">Item Total</td><td class="r">₹${order.subtotal}</td></tr>
+  <tr><td colspan="4" class="r">Delivery Fee</td><td class="r">${order.deliveryFee === 0 ? 'FREE' : '₹' + order.deliveryFee}</td></tr>
+  <tr class="grand"><td colspan="4" class="r">Grand Total</td><td class="r">₹${order.total}</td></tr>
+ </table>
+
+ <p class="thanks">धन्यवाद! Thank you for ordering. Visit again 🙏<br>Computer generated bill</p>
+ <button onclick="window.print()">🖨️ Print / Save as PDF</button>
+</div>
+</body></html>`;
+}
+
+function downloadBill(orderId) {
+    const order = orders.find(o => o.id === orderId);
+    if (!order) { showToast('⚠️', 'Order not found'); return; }
+    if (order.status !== 'Delivered') { showToast('⏳', 'Bill is available after delivery'); return; }
+
+    const blob = new Blob([generateBillHTML(order)], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Bill-${order.id}.html`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('🧾', `Bill for #${order.id} downloaded!`);
+}
+// ================= END BILLING =================
+
         // --- TOAST HELPER ---
         let toastTimer;
         function showToast(icon, msg) {
@@ -2256,7 +2352,10 @@
             clearTimeout(toastTimer);
             toastTimer = setTimeout(() => toast.classList.add('hidden'), 3000);
         }
+
+
+        // ===== DOWNLOAD BILL BUTTON FOR CUSTOMER (paste above </script>) =====
+       
     </script>
 </body>
 </html>
-```
